@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generador de Ideas de Reducción de Huella de Carbono</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Roboto', sans-serif;
+            background-color: #F0F8FF;
+            color: #36454F;
+        }
+        .spinner {
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border-left-color: #4169E1;
+            animation: spin 1s ease infinite;
+            display: none;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="antialiased flex items-center justify-center min-h-screen p-4">
+
+    <div class="container mx-auto max-w-3xl">
+
+        <header class="text-center mb-12">
+            <h1 class="text-4xl md:text-5xl font-bold text-[#0047AB] mb-2">Generador de Ideas de Reducción de Huella ✨</h1>
+            <p class="text-lg md:text-xl text-[#36454F]">Introduce el tipo de organización y obtén estrategias personalizadas para mitigar su huella de carbono.</p>
+        </header>
+
+        <main>
+            <section id="ideas-gemini" class="bg-white rounded-lg shadow-md p-8">
+                <div class="flex flex-col sm:flex-row items-center justify-center gap-4 mb-6">
+                    <!-- Input field for the user to enter the organization type -->
+                    <input type="text" id="organizacion-input" placeholder="Ej: cadena de restaurantes, universidad" class="flex-grow p-3 border-2 border-gray-300 rounded-lg focus:outline-none focus:border-[#4169E1]">
+                    
+                    <!-- Button to trigger the idea generation -->
+                    <button id="generar-btn" class="flex items-center justify-center px-6 py-3 bg-[#4169E1] text-white font-bold rounded-lg shadow-lg hover:bg-[#0047AB] transition-colors duration-300">
+                        Generar Estrategias
+                    </button>
+                </div>
+                
+                <!-- Loading spinner for when the API call is in progress -->
+                <div id="loading-spinner" class="spinner mx-auto"></div>
+                
+                <!-- Container to display the generated results -->
+                <div id="resultados-gemini" class="mt-6 p-6 bg-[#F0F8FF] rounded-lg border-2 border-[#87CEEB] text-gray-800 space-y-4">
+                    <p class="text-center text-gray-500">Aquí aparecerán las estrategias de reducción generadas.</p>
+                </div>
+            </section>
+        </main>
+
+        <footer class="text-center mt-12 pt-8 border-t border-gray-300">
+            <p class="text-sm text-gray-600">Herramienta generada por IA para el curso de Huella de Carbono de una Organización.</p>
+        </footer>
+
+    </div>
+
+    <!-- Script to parse markdown content -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // Get references to the DOM elements
+            const generarBtn = document.getElementById('generar-btn');
+            const organizacionInput = document.getElementById('organizacion-input');
+            const resultadosDiv = document.getElementById('resultados-gemini');
+            const loadingSpinner = document.getElementById('loading-spinner');
+
+            // Add event listener to the button
+            generarBtn.addEventListener('click', async () => {
+                const organizacion = organizacionInput.value.trim();
+                
+                // Validate if the input is not empty
+                if (!organizacion) {
+                    resultadosDiv.innerHTML = '<p class="text-red-500 text-center">Por favor, introduce el tipo de organización para generar las ideas.</p>';
+                    return;
+                }
+
+                // Show loading spinner and clear previous results
+                loadingSpinner.style.display = 'block';
+                resultadosDiv.innerHTML = '';
+                
+                // Construct the prompt for the Gemini API
+                const prompt = `Genera un listado de ideas de reducción de la huella de carbono para una organización tipo "${organizacion}". Desglosa las ideas en las siguientes categorías: Alcance 1 (Emisiones Directas), Alcance 2 (Emisiones Indirectas por Energía) y Alcance 3 (Otras Emisiones Indirectas). Utiliza formato Markdown con listas.`;
+
+                // API call setup
+                let chatHistory = [];
+                chatHistory.push({ role: "user", parts: [{ text: prompt }] });
+                const payload = { contents: chatHistory };
+                const apiKey = "AIzaSyB6viDG91TEg0nClaHd8JYfMAuUox1s_oE";
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+                let retries = 0;
+                const maxRetries = 5;
+                const baseDelay = 1000;
+
+                // Function to handle fetching with exponential backoff for retries
+                const fetchWithRetry = async () => {
+                    try {
+                        const response = await fetch(apiUrl, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+                        if (!response.ok) {
+                            if (response.status === 429 && retries < maxRetries) {
+                                const delay = baseDelay * Math.pow(2, retries);
+                                retries++;
+                                await new Promise(resolve => setTimeout(resolve, delay));
+                                return fetchWithRetry();
+                            }
+                            throw new Error(`HTTP error! status: ${response.status}`);
+                        }
+                        return response.json();
+                    } catch (error) {
+                        if (retries < maxRetries) {
+                            const delay = baseDelay * Math.pow(2, retries);
+                            retries++;
+                            await new Promise(resolve => setTimeout(resolve, delay));
+                            return fetchWithRetry();
+                        }
+                        throw error;
+                    }
+                };
+
+                try {
+                    // Call the API with retry logic
+                    const result = await fetchWithRetry();
+                    
+                    // Check if the response contains valid content
+                    if (result && result.candidates && result.candidates.length > 0 &&
+                        result.candidates[0].content && result.candidates[0].content.parts &&
+                        result.candidates[0].content.parts.length > 0) {
+                        const text = result.candidates[0].content.parts[0].text;
+                        // Render the markdown content to the results div
+                        resultadosDiv.innerHTML = `<div class="prose max-w-none">${marked.parse(text)}</div>`;
+                    } else {
+                        resultadosDiv.innerHTML = '<p class="text-red-500 text-center">No se pudo generar una respuesta. Por favor, inténtalo de nuevo.</p>';
+                    }
+                } catch (error) {
+                    // Log and display error message if the API call fails
+                    console.error('Error al llamar a la API de Gemini:', error);
+                    resultadosDiv.innerHTML = `<p class="text-red-500 text-center">Ocurrió un error al conectar con el servicio. Por favor, revisa la consola para más detalles.</p>`;
+                } finally {
+                    // Hide the loading spinner
+                    loadingSpinner.style.display = 'none';
+                }
+            });
+        });
+    </script>
+</body>
+</html>
